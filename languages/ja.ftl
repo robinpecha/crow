@@ -2847,6 +2847,7 @@ plugin-page-reading = 読み込み中…
 plugin-page-exit = 終了コード { $code }
 plugin-page-unreadable = 出力を読み取れません: { $why }
 plugin-page-no-rows = 表示するものはありません。
+plugin-page-filter-all = すべて
 plugin-page-runs = このサーバーでの実行
 plugin-page-runs-fleet = フリート全体での実行
 plugin-page-no-runs = まだ実行されていません。

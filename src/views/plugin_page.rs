@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::*;
 
-use crate::app::user_plugins::{RunSlot, UserPluginsState};
+use crate::app::user_plugins::{BlockKey, RunSlot, UserPluginsState};
 use crate::app::CrowApp;
 use crate::plugin_host::folder::Installed;
 use crate::plugin_host::manifest::{Action, Block, BlockKind, Effect, FieldKind, Page};
@@ -108,25 +108,55 @@ fn block_view(i: usize, b: &Block, d: &PageData, app: &Entity<CrowApp>) -> AnyEl
             panel().children(heading.map(title)).child(body).into_any_element()
         }
         BlockKind::Table => {
+            let key: BlockKey = (d.plugin.id.clone(), d.page.id.clone(), i, d.server_id.to_string());
             let body = pending_or_error(slot).map(IntoElement::into_any_element).unwrap_or_else(|| {
                 let r = slot.and_then(|s| s.last.as_ref()).expect("a read result");
-                match run::table(&action.expect("checked").output, &r.stdout) {
+                let out = &action.expect("checked").output;
+                match run::table(out, &r.stdout) {
                     Ok((_, rows)) if rows.is_empty() => div().text_size(font_px(10.5)).text_color(text_dim()).child(t!("plugin-page-no-rows")).into_any_element(),
                     Ok((cols, rows)) => {
                         let n = cols.len().max(1);
+                        // A cell by its column's key; undeclared columns go by their header.
+                        let keys: Vec<String> = if out.columns.is_empty() { cols.clone() } else { out.columns.iter().map(|c| c.key.clone()).collect() };
+                        let at = |k: &str| keys.iter().position(|c| c == k);
+                        let column = b.filter.as_deref().and_then(at);
+                        let mut values: Vec<&String> = Vec::new();
+                        for v in rows.iter().filter_map(|r| r.get(column?)) {
+                            if !values.contains(&v) {
+                                values.push(v);
+                            }
+                        }
+                        let on = d.state.table_filters.get(&key).filter(|v| values.contains(v)).cloned();
+                        let chip = |n: usize, text: String, value: Option<String>| {
+                            let active = value == on;
+                            let (app, key) = (app.clone(), key.clone());
+                            div()
+                                .id(ElementId::Name(format!("plugin-filter-{i}-{n}").into()))
+                                .px(px(8.0))
+                                .py(px(3.0))
+                                .border_1()
+                                .border_color(if active { text_primary() } else { border_row() })
+                                .text_size(font_px(10.5))
+                                .text_color(if active { text_primary() } else { text_dim() })
+                                .cursor_pointer()
+                                .on_click(move |_ev, _w, cx| app.update(cx, |this, cx| this.filter_plugin_table(key.clone(), value.clone(), cx)))
+                                .child(text)
+                        };
+                        let chips = column.map(|_| div().flex().flex_wrap().gap(px(6.0)).child(chip(0, t!("plugin-page-filter-all").to_string(), None)).children(values.iter().enumerate().map(|(j, v)| chip(j + 1, v.to_string(), Some(v.to_string())))));
                         let cell = |text: String, head: bool| div().flex_1().min_w(px(0.0)).truncate().px(px(8.0)).py(px(4.0)).text_size(font_px(10.5)).text_color(if head { text_faint() } else { text_primary() }).when(head, |d| d.font_weight(FontWeight::BOLD)).child(text);
-                        div()
+                        let shown = rows.iter().filter(|r| on.as_ref().is_none_or(|v| column.and_then(|j| r.get(j)) == Some(v)));
+                        let table = div()
                             .flex()
                             .flex_col()
                             .border_1()
                             .border_color(border_row())
                             .child(div().flex().bg(bg_subhead()).children(cols.into_iter().map(|c| cell(c.to_uppercase(), true))))
-                            .children(rows.into_iter().take(500).enumerate().map(move |(j, r)| {
-                                let mut r = r;
+                            .children(shown.take(500).enumerate().map(|(j, r)| {
+                                let mut r = r.clone();
                                 r.resize(n, String::new());
                                 div().flex().border_t_1().border_color(border_row()).when(j % 2 == 1, |d| d.bg(bg_row_alt())).children(r.into_iter().map(|c| cell(c, false)))
-                            }))
-                            .into_any_element()
+                            }));
+                        div().flex().flex_col().gap(px(8.0)).children(chips).child(table).into_any_element()
                     }
                     Err(e) => div().text_size(font_px(10.5)).text_color(theme().crit).child(t!("plugin-page-unreadable", why = e)).into_any_element(),
                 }

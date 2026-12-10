@@ -288,6 +288,8 @@ pub struct Block {
     #[serde(default)]
     pub actions: Vec<String>,
     pub title: Option<String>,
+    /// Tables: a column whose values become chips that filter the rows.
+    pub filter: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -728,6 +730,16 @@ fn check(m: &Manifest) -> Vec<String> {
             } else if b.action.is_some() {
                 bad(&at, "action: only for status, kv and table (use actions = [...] for buttons)".into());
             }
+            if b.kind == BlockKind::Table {
+                // Without declared columns the keys are only known from the output.
+                let columns: Vec<&str> = b.action.as_deref().and_then(action).map(|a| a.output.columns.iter().map(|c| c.key.as_str()).collect()).unwrap_or_default();
+                let is_column = |k: &str| columns.is_empty() || columns.contains(&k);
+                if let Some(f) = b.filter.as_deref().filter(|f| !is_column(f)) {
+                    bad(&at, format!("filter \"{f}\": no column with that key"));
+                }
+            } else if b.filter.is_some() {
+                bad(&at, "filter: only for kind = \"table\"".into());
+            }
             if b.kind == BlockKind::Actions {
                 if b.actions.is_empty() {
                     bad(&at, "actions = [...] lists the buttons".into());
@@ -988,6 +1000,20 @@ command = ["ls", "-l"]
         assert!(e.contains("no action \"nope\""), "{e}");
         let e = errors(&format!("{two}\n[[action]]\nid = \"list\"\nlabel = \"Again\"\non = \"server\"\neffect = \"read\"\ncommand = [\"true\"]\n"));
         assert!(e.contains("the id is used twice"), "{e}");
+    }
+
+    #[test]
+    fn table_filters_are_checked() {
+        let base = format!(
+            "{}[action.output]\nformat = \"json\"\ncolumns = [{{ key = \"unit\", label = \"Unit\" }}, {{ key = \"state\", label = \"State\" }}]\n\n[[page]]\nid = \"p1\"\nlabel = \"P\"\nwhere = \"server\"\n[[page.block]]\nkind = \"table\"\naction = \"list\"\nfilter = \"state\"\n",
+            BASE
+        );
+        let m = parse(&base).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(m.pages[0].blocks[0].filter.as_deref(), Some("state"));
+        let e = errors(&base.replacen("filter = \"state\"", "filter = \"nope\"", 1));
+        assert!(e.contains("filter \"nope\": no column with that key"), "{e}");
+        let e = errors(&base.replacen("kind = \"table\"", "kind = \"kv\"", 1));
+        assert!(e.contains("only for kind = \"table\""), "{e}");
     }
 
     #[test]

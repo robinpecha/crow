@@ -2889,6 +2889,7 @@ plugin-page-reading = Leyendo…
 plugin-page-exit = código de salida { $code }
 plugin-page-unreadable = No se puede leer la salida: { $why }
 plugin-page-no-rows = Nada que mostrar.
+plugin-page-filter-all = Todo
 plugin-page-runs = EJECUCIONES EN ESTE SERVIDOR
 plugin-page-runs-fleet = EJECUCIONES EN LA FLOTA
 plugin-page-no-runs = Aún no hay ejecuciones.

@@ -79,6 +79,9 @@ fn cap_log(r: &RunResult) -> String {
 /// (plugin id, action id, server id).
 pub type RunKey = (String, String, String);
 
+/// A table on a server's page: (plugin id, page id, block index, server id).
+pub type BlockKey = (String, String, usize, String);
+
 /// A plugin page's view id: `plugin:<plugin id>:<page id>`.
 pub fn page_view(plugin: &str, page: &str) -> String {
     format!("plugin:{plugin}:{page}")
@@ -111,6 +114,8 @@ pub struct UserPluginsState {
     pub fleet: super::user_plugin_fleet::PluginFleetState,
     pub pending_inputs: Vec<(String, Entity<InputState>)>,
     pub keyword_input: Option<Entity<InputState>>,
+    /// Per table, the value its filter chips keep (none: every row).
+    pub table_filters: HashMap<BlockKey, String>,
 }
 
 impl UserPluginsState {
@@ -170,6 +175,15 @@ impl CrowApp {
                 seen.push(a);
             }
         }
+        cx.notify();
+    }
+
+    /// A filter chip over a table: only the rows with this value, or all.
+    pub fn filter_plugin_table(&mut self, key: BlockKey, value: Option<String>, cx: &mut Context<Self>) {
+        match value {
+            Some(v) => self.plugins.user.table_filters.insert(key, v),
+            None => self.plugins.user.table_filters.remove(&key),
+        };
         cx.notify();
     }
 

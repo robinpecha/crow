@@ -2830,6 +2830,7 @@ plugin-page-reading = 读取中…
 plugin-page-exit = 退出码 { $code }
 plugin-page-unreadable = 无法解析输出：{ $why }
 plugin-page-no-rows = 暂无可显示内容。
+plugin-page-filter-all = 全部
 plugin-page-runs = 在此服务器上的运行记录
 plugin-page-runs-fleet = 在服务器群上的运行记录
 plugin-page-no-runs = 暂无运行记录。

@@ -215,6 +215,17 @@ kind = "runs"
 | `actions` | Buttons for the listed actions. On a fleet page they run as a fleet run: pick servers or a group, a canary first, then batches, stopping at the first failure. |
 | `runs` | The plugin's run history: when, where, the result and the summary. |
 
+A `table` block can also take:
+
+```toml
+[[page.block]]
+kind = "table"
+action = "units"
+filter = "state"       # chips over the table: All, then each value of this column
+```
+
+- `filter = "<column key>"`: chips over the table, All and each value of that column in the order they first appear. Picking one shows only its rows. Crow remembers the pick per server until it quits.
+
 ### badge
 
 A status shown on the server's identity bar, in the fleet table and on the fleet map.
