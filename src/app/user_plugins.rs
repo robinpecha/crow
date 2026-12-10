@@ -44,6 +44,8 @@ pub enum RunMode {
     Pressed,
     /// Another action's dry run.
     DryRun,
+    /// A table row clicked: its output shows under the table.
+    Picked,
 }
 
 /// A change or danger action waiting on its confirm panel.
@@ -116,6 +118,8 @@ pub struct UserPluginsState {
     pub keyword_input: Option<Entity<InputState>>,
     /// Per table, the value its filter chips keep (none: every row).
     pub table_filters: HashMap<BlockKey, String>,
+    /// Per table, the row clicked: the inputs its select action ran with.
+    pub table_picks: HashMap<BlockKey, BTreeMap<String, String>>,
 }
 
 impl UserPluginsState {
@@ -157,22 +161,24 @@ impl CrowApp {
         self.refresh_plugin_page(cx);
     }
 
-    /// Runs the read actions the page's status, kv and table blocks show.
+    /// Runs the read actions the page's status, kv and table blocks show,
+    /// and a clicked row's action again.
     pub fn refresh_plugin_page(&mut self, cx: &mut Context<Self>) {
         let Some((plugin, page)) = parse_page_view(&self.active_view).map(|(a, b)| (a.to_string(), b.to_string())) else { return };
-        let actions: Vec<String> = self
-            .plugins
-            .user
-            .get(&plugin)
-            .and_then(|p| p.report.manifest.as_ref())
-            .and_then(|m| m.pages.iter().find(|pg| pg.id == page))
-            .map(|pg| pg.blocks.iter().filter(|b| matches!(b.kind, BlockKind::Status | BlockKind::Kv | BlockKind::Table)).filter_map(|b| b.action.clone()).collect())
-            .unwrap_or_default();
+        let blocks = self.plugins.user.get(&plugin).and_then(|p| p.report.manifest.as_ref()).and_then(|m| m.pages.iter().find(|pg| pg.id == page)).map(|pg| pg.blocks.clone()).unwrap_or_default();
+        let actions = blocks.iter().filter(|b| matches!(b.kind, BlockKind::Status | BlockKind::Kv | BlockKind::Table)).filter_map(|b| b.action.clone());
         let mut seen = Vec::new();
         for a in actions {
             if !seen.contains(&a) {
                 self.start_plugin_run(&plugin, &a, BTreeMap::new(), RunMode::Auto, cx);
                 seen.push(a);
+            }
+        }
+        let server = self.fleet.active_server().map(|s| s.id).unwrap_or_default();
+        for (i, b) in blocks.iter().enumerate() {
+            let picked = b.select.clone().zip(self.plugins.user.table_picks.get(&(plugin.clone(), page.clone(), i, server.clone())).cloned());
+            if let Some((a, inputs)) = picked {
+                self.start_plugin_run(&plugin, &a, inputs, RunMode::Auto, cx);
             }
         }
         cx.notify();
@@ -185,6 +191,14 @@ impl CrowApp {
             None => self.plugins.user.table_filters.remove(&key),
         };
         cx.notify();
+    }
+
+    /// A table row clicked: the table's select action runs with the row's
+    /// cells as its inputs, checked like typed ones.
+    pub fn pick_plugin_row(&mut self, key: BlockKey, action_id: &str, inputs: BTreeMap<String, String>, cx: &mut Context<Self>) {
+        let plugin = key.0.clone();
+        self.plugins.user.table_picks.insert(key, inputs.clone());
+        self.start_plugin_run(&plugin, action_id, inputs, RunMode::Picked, cx);
     }
 
     /// A page's button. A read runs at once; a change or danger action opens
@@ -343,7 +357,7 @@ impl CrowApp {
     /// to its canary).
     pub fn start_plugin_run_on(&mut self, server: ServerRecord, plugin_id: &str, action_id: &str, inputs: BTreeMap<String, String>, mode: RunMode, cx: &mut Context<Self>) {
         let key: RunKey = (plugin_id.to_string(), action_id.to_string(), server.id.clone());
-        if mode != RunMode::Auto {
+        if matches!(mode, RunMode::Pressed | RunMode::DryRun) {
             self.plugins.user.shown_output = Some(key.clone());
         }
         // Already going (the page reading it): a press makes it a pressed run.

@@ -109,6 +109,10 @@ fn block_view(i: usize, b: &Block, d: &PageData, app: &Entity<CrowApp>) -> AnyEl
         }
         BlockKind::Table => {
             let key: BlockKey = (d.plugin.id.clone(), d.page.id.clone(), i, d.server_id.to_string());
+            let select = b.select.as_deref().and_then(|id| m.actions.iter().find(|a| a.id == id));
+            let select_slot = select.and_then(|a| d.state.slot(&d.plugin.id, &a.id, d.server_id));
+            let picked = d.state.table_picks.get(&key);
+            let mut picked_shown = false;
             let body = pending_or_error(slot).map(IntoElement::into_any_element).unwrap_or_else(|| {
                 let r = slot.and_then(|s| s.last.as_ref()).expect("a read result");
                 let out = &action.expect("checked").output;
@@ -119,6 +123,8 @@ fn block_view(i: usize, b: &Block, d: &PageData, app: &Entity<CrowApp>) -> AnyEl
                         // A cell by its column's key; undeclared columns go by their header.
                         let keys: Vec<String> = if out.columns.is_empty() { cols.clone() } else { out.columns.iter().map(|c| c.key.clone()).collect() };
                         let at = |k: &str| keys.iter().position(|c| c == k);
+                        let is_picked = |r: &[String]| picked.is_some_and(|p| p.iter().all(|(k, v)| at(k).and_then(|j| r.get(j)) == Some(v)));
+                        picked_shown = rows.iter().any(|r| is_picked(r));
                         let column = b.filter.as_deref().and_then(at);
                         let mut values: Vec<&String> = Vec::new();
                         for v in rows.iter().filter_map(|r| r.get(column?)) {
@@ -143,6 +149,8 @@ fn block_view(i: usize, b: &Block, d: &PageData, app: &Entity<CrowApp>) -> AnyEl
                                 .child(text)
                         };
                         let chips = column.map(|_| div().flex().flex_wrap().gap(px(6.0)).child(chip(0, t!("plugin-page-filter-all").to_string(), None)).children(values.iter().enumerate().map(|(j, v)| chip(j + 1, v.to_string(), Some(v.to_string())))));
+                        // A click runs the select action, unless it's still going.
+                        let clickable = select.filter(|_| !select_slot.is_some_and(|s| s.running));
                         let cell = |text: String, head: bool| div().flex_1().min_w(px(0.0)).truncate().px(px(8.0)).py(px(4.0)).text_size(font_px(10.5)).text_color(if head { text_faint() } else { text_primary() }).when(head, |d| d.font_weight(FontWeight::BOLD)).child(text);
                         let shown = rows.iter().filter(|r| on.as_ref().is_none_or(|v| column.and_then(|j| r.get(j)) == Some(v)));
                         let table = div()
@@ -154,14 +162,24 @@ fn block_view(i: usize, b: &Block, d: &PageData, app: &Entity<CrowApp>) -> AnyEl
                             .children(shown.take(500).enumerate().map(|(j, r)| {
                                 let mut r = r.clone();
                                 r.resize(n, String::new());
-                                div().flex().border_t_1().border_color(border_row()).when(j % 2 == 1, |d| d.bg(bg_row_alt())).children(r.into_iter().map(|c| cell(c, false)))
+                                let row = div().id(ElementId::Name(format!("plugin-row-{i}-{j}").into())).flex().border_t_1().border_color(border_row()).when(j % 2 == 1, |d| d.bg(bg_row_alt())).when(is_picked(&r), |d| d.bg(bg_row_selected()));
+                                let row = match clickable {
+                                    Some(a) => {
+                                        let inputs = a.inputs.iter().filter_map(|f| Some((f.key.clone(), r.get(at(&f.key)?)?.clone()))).collect::<std::collections::BTreeMap<_, _>>();
+                                        let (app, key, id) = (app.clone(), key.clone(), a.id.clone());
+                                        row.cursor_pointer().hover(|s| s.bg(bg_row_hover())).on_click(move |_ev, _w, cx| app.update(cx, |this, cx| this.pick_plugin_row(key.clone(), &id, inputs.clone(), cx)))
+                                    }
+                                    None => row,
+                                };
+                                row.children(r.into_iter().map(|c| cell(c, false)))
                             }));
                         div().flex().flex_col().gap(px(8.0)).children(chips).child(table).into_any_element()
                     }
                     Err(e) => div().text_size(font_px(10.5)).text_color(theme().crit).child(t!("plugin-page-unreadable", why = e)).into_any_element(),
                 }
             });
-            panel().children(heading.map(title)).child(body).into_any_element()
+            let output = select.zip(select_slot).filter(|_| picked_shown).map(|(a, s)| console(&d.plugin.id, &a.id, d.server_id, s, app.clone()));
+            panel().children(heading.map(title)).child(body).children(output).into_any_element()
         }
         BlockKind::Actions => {
             let buttons = b.actions.iter().filter_map(|id| m.actions.iter().find(|a| &a.id == id)).enumerate().map(|(j, a)| action_button(i * 100 + j, a, d, app.clone()));

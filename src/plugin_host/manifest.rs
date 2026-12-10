@@ -290,6 +290,8 @@ pub struct Block {
     pub title: Option<String>,
     /// Tables: a column whose values become chips that filter the rows.
     pub filter: Option<String>,
+    /// Tables: a read action a clicked row runs, its inputs from the row.
+    pub select: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -737,8 +739,16 @@ fn check(m: &Manifest) -> Vec<String> {
                 if let Some(f) = b.filter.as_deref().filter(|f| !is_column(f)) {
                     bad(&at, format!("filter \"{f}\": no column with that key"));
                 }
-            } else if b.filter.is_some() {
-                bad(&at, "filter: only for kind = \"table\"".into());
+                if let Some(s) = &b.select {
+                    match action(s) {
+                        None => bad(&at, format!("select \"{s}\": no action with that id")),
+                        Some(a) if a.effect != Effect::Read => bad(&at, format!("select \"{s}\" must be a read action")),
+                        Some(a) if !a.inputs.iter().any(|f| is_column(&f.key)) => bad(&at, format!("select \"{s}\": none of its inputs has a column's key")),
+                        Some(_) => {}
+                    }
+                }
+            } else if b.filter.is_some() || b.select.is_some() {
+                bad(&at, "filter and select: only for kind = \"table\"".into());
             }
             if b.kind == BlockKind::Actions {
                 if b.actions.is_empty() {
@@ -1003,17 +1013,27 @@ command = ["ls", "-l"]
     }
 
     #[test]
-    fn table_filters_are_checked() {
+    fn table_filters_and_row_actions_are_checked() {
         let base = format!(
-            "{}[action.output]\nformat = \"json\"\ncolumns = [{{ key = \"unit\", label = \"Unit\" }}, {{ key = \"state\", label = \"State\" }}]\n\n[[page]]\nid = \"p1\"\nlabel = \"P\"\nwhere = \"server\"\n[[page.block]]\nkind = \"table\"\naction = \"list\"\nfilter = \"state\"\n",
+            "{}[action.output]\nformat = \"json\"\ncolumns = [{{ key = \"unit\", label = \"Unit\" }}, {{ key = \"state\", label = \"State\" }}]\n\n[[action]]\nid = \"logs\"\nlabel = \"Logs\"\non = \"server\"\neffect = \"read\"\ncommand = [\"journalctl\", \"-u\", \"{{input.unit}}\"]\n[[action.input]]\nkey = \"unit\"\nlabel = \"Unit\"\ntype = \"text\"\n\n[[page]]\nid = \"p1\"\nlabel = \"P\"\nwhere = \"server\"\n[[page.block]]\nkind = \"table\"\naction = \"list\"\nfilter = \"state\"\nselect = \"logs\"\n",
             BASE
         );
         let m = parse(&base).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(m.pages[0].blocks[0].filter.as_deref(), Some("state"));
-        let e = errors(&base.replacen("filter = \"state\"", "filter = \"nope\"", 1));
-        assert!(e.contains("filter \"nope\": no column with that key"), "{e}");
-        let e = errors(&base.replacen("kind = \"table\"", "kind = \"kv\"", 1));
-        assert!(e.contains("only for kind = \"table\""), "{e}");
+        let b = &m.pages[0].blocks[0];
+        assert_eq!((b.filter.as_deref(), b.select.as_deref()), (Some("state"), Some("logs")));
+        let cases: &[(&str, &str, &str)] = &[
+            ("filter = \"state\"", "filter = \"nope\"", "filter \"nope\": no column with that key"),
+            ("select = \"logs\"", "select = \"nope\"", "select \"nope\": no action with that id"),
+            ("select = \"logs\"", "select = \"list\"", "none of its inputs has a column's key"),
+            ("kind = \"table\"\naction = \"list\"", "kind = \"kv\"\naction = \"list\"", "only for kind = \"table\""),
+        ];
+        for (from, to, want) in cases {
+            assert!(base.contains(from), "base lacks {from}");
+            let e = errors(&base.replacen(from, to, 1));
+            assert!(e.contains(want), "{to:?}: wanted {want:?}, got {e}");
+        }
+        let e = errors(&base.replacen("effect = \"read\"\ncommand = [\"journalctl\"", "effect = \"change\"\ncommand = [\"journalctl\"", 1));
+        assert!(e.contains("select \"logs\" must be a read action"), "{e}");
     }
 
     #[test]

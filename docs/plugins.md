@@ -222,9 +222,24 @@ A `table` block can also take:
 kind = "table"
 action = "units"
 filter = "state"       # chips over the table: All, then each value of this column
+select = "unit-log"    # a click on a row runs this read action for the row
+
+[[action]]
+id = "unit-log"
+label = "Unit log"
+on = "server"
+effect = "read"
+command = ["journalctl", "-n", "50", "-u", "{input.unit}"]
+
+[[action.input]]
+key = "unit"           # a column's key: filled from the clicked row
+label = "Unit"
+type = "text"
+charset = "path"
 ```
 
 - `filter = "<column key>"`: chips over the table, All and each value of that column in the order they first appear. Picking one shows only its rows. Crow remembers the pick per server until it quits.
+- `select = "<a read action>"`: rows can be clicked. A click runs that action on the server, each of its inputs whose key is a column's key filled from the row's cell and checked like a typed value, and shows its output under the table. The clicked row stays picked while it's in the table, and REFRESH runs its action again.
 
 ### badge
 
