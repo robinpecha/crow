@@ -1,16 +1,18 @@
 # Temperatures of each server, in tiers: hwmon (CPU, NVMe, GPU, board, SATA with drivetemp)
 # → nvidia-smi → smartctl via sudo -n for the remaining disks and SMART details (never spins a
 # sleeping disk up). Says what to add where a tier is missing. A filter by kind and 24 h graphs.
+# Crow with table filters and row actions: chips over the table filter by kind, a click on a row   # dg
+# shows that sensor's 24 h graph in colour. Lines marked "# dg" need them: drop those for an older Crow.   # dg
 
 format = 1
 
 [plugin]
 id = "temperatures"
 name = "Temperatures"
-version = "0.3.0"
+version = "0.4.0"
 author = "Robin Pecha"
 about = "Temperatures of CPU, GPU, NVMe, SATA and SAS disks and board sensors with their limits, SMART details (lifetime max, minutes over the NVMe limits), a sparkline and graphs of up to 24 h, a filter by kind, the hottest one as a badge, and what to install where a source is missing. Reads only; disks through sudo -n smartctl when allowed. Keeps 24 h of samples in ~/.cache/crow-temperatures on each server."
-crow = ">=0.8.3"
+crow = ">=0.8.13"
 license = "MIT"
 category = "inventory"
 capabilities = ["sensors.read"]
@@ -151,10 +153,33 @@ interpreter = "sh"
 args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "all"]
 timeout = "60s"
 
+[[action]]                                                     # dg
+id = "graph"                                                   # dg
+label = "Sensor graph"                                         # dg
+help = "24 h graph of one sensor, coloured by its limits."     # dg
+on = "server"                                                  # dg
+effect = "read"                                                # dg
+script = "temps.sh"                                            # dg
+interpreter = "sh"                                             # dg
+args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "{input.device}/{input.sensor}", "ansi"]   # dg
+timeout = "60s"                                                # dg
+                                                               # dg
+[[action.input]]                                               # dg
+key = "device"                                                 # dg
+label = "Device"                                               # dg
+type = "text"                                                  # dg
+charset = "any"                                                # dg
+                                                               # dg
+[[action.input]]                                               # dg
+key = "sensor"                                                 # dg
+label = "Sensor"                                               # dg
+type = "text"                                                  # dg
+charset = "any"                                                # dg
+                                                               # dg
 [[page]]
 id = "temperatures"
 label = "Temperatures"
-icon = "activity"
+icon = "temperature"
 where = "server"
 
 [[page.block]]
@@ -165,6 +190,8 @@ action = "status"
 kind = "table"
 action = "table"
 title = "Sensors"
+filter = "kind"     # dg
+select = "graph"    # dg
 
 [[page.block]]
 kind = "actions"

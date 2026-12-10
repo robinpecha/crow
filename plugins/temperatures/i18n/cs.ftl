@@ -33,3 +33,9 @@ column-table-range = Rozsah 24 h
 column-table-limit = Vysoká / krit
 column-table-details = SMART / údaje
 column-table-state = Stav
+
+## dg — jen Crow s filtrem a výběrem řádku tabulky (upstream/native.sh tuhle část vynechá)
+action-graph = Graf čidla
+action-graph-help = Graf jednoho čidla za 24 h, barevně podle jeho mezí.
+input-graph-device = Zařízení
+input-graph-sensor = Čidlo
