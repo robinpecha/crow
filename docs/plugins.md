@@ -175,6 +175,8 @@ If you need a pipe, put it in a script and pass values as arguments or environme
 | `summary_prefix` | The first line starting with this becomes the run's one-line summary. |
 | `results` | Local actions: the program writes one JSON line per server to `{results}`: `{"host": "web-1", "ok": true, "changed": 3, "summary": "…", "state": "ok", "label": "…"}`. Stdout stays a console for people. |
 
+A console shows SGR colours: `ESC[31m` red, `32` green, `33` yellow (and the other `30`–`37` and bright `90`–`97`), `1` bold, `0` or `39` back to normal, drawn in the theme's colours (red, yellow and green are its crit, warn and ok). Any other escape sequence is dropped. The run history keeps the summary without them.
+
 A **status** (for a status block or the badge) is JSON with `state` (`ok`, `warn`, `bad` or `unknown`) and a short `label`. A server action prints it. A local action writes it per server to `{results}`.
 
 ### pages

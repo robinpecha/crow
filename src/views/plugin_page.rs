@@ -251,9 +251,26 @@ pub fn console(plugin: &str, action: &str, server: &str, slot: &RunSlot, app: En
                 .border_1()
                 .border_color(border_row())
                 .text_size(font_px(10.5))
-                .children(lines.into_iter().skip(tail).map(|(is_err, l)| div().text_color(if is_err { text_dim() } else { text_primary() }).child(l)).collect::<Vec<_>>()),
+                .children(lines.into_iter().skip(tail).map(|(is_err, l)| div().text_color(if is_err { text_dim() } else { text_primary() }).child(colored(&l))).collect::<Vec<_>>()),
         ))
         .when(truncated, |d| d.child(div().text_size(font_px(9.5)).text_color(theme().warn).child(t!("plugin-page-truncated"))))
+}
+
+/// A console line with its SGR colours in the theme's: red, yellow and
+/// green are crit, warn and ok.
+fn colored(line: &str) -> StyledText {
+    let (text, spans) = run::ansi(line);
+    let color = |c: run::Ansi| match c {
+        run::Ansi::Black => text_dim(),
+        run::Ansi::Red => theme().crit,
+        run::Ansi::Green => theme().ok,
+        run::Ansi::Yellow => theme().warn,
+        run::Ansi::Blue => theme().accent,
+        run::Ansi::Magenta => theme().syntax_keyword,
+        run::Ansi::Cyan => theme().syntax_key,
+        run::Ansi::White => text_max(),
+    };
+    StyledText::new(text).with_highlights(spans.into_iter().map(|(r, s)| (r, HighlightStyle { color: s.color.map(|c| color(c).into()), font_weight: s.bold.then_some(FontWeight::BOLD), ..Default::default() })))
 }
 
 /// A change or danger action about to run: what it will run, its inputs,

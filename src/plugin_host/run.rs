@@ -9,6 +9,7 @@
 //! last stderr line, so what the action printed is kept even when it fails.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::Path;
 use std::time::Duration;
 
@@ -404,7 +405,107 @@ pub fn summary(out: &Output, r: &RunResult) -> String {
         (None, None) if r.ok => String::new(),
         (None, None) => r.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string(),
     };
-    text.chars().take(200).collect()
+    ansi(&text).0.chars().take(200).collect()
+}
+
+/// One of the eight colours an SGR escape sets: `ESC[31m`, or bright `ESC[91m`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ansi {
+    Black,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+    White,
+}
+
+const ANSI: [Ansi; 8] = [Ansi::Black, Ansi::Red, Ansi::Green, Ansi::Yellow, Ansi::Blue, Ansi::Magenta, Ansi::Cyan, Ansi::White];
+
+/// How a stretch of a console line is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sgr {
+    pub color: Option<Ansi>,
+    pub bold: bool,
+}
+
+/// A console line without its escape sequences, and the byte ranges its SGR
+/// escapes (`ESC[...m`) coloured or made bold. Other escapes and control
+/// characters are dropped: a raw ESC never reaches the screen.
+pub fn ansi(line: &str) -> (String, Vec<(Range<usize>, Sgr)>) {
+    let (mut text, mut spans) = (String::new(), Vec::<(Range<usize>, Sgr)>::new());
+    let mut sgr = Sgr::default();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => match chars.next() {
+                Some('[') => {
+                    let mut params = String::new();
+                    let end = loop {
+                        match chars.next() {
+                            Some(c @ '\x20'..='\x3f') => params.push(c),
+                            other => break other,
+                        }
+                    };
+                    if end == Some('m') {
+                        sgr = apply_sgr(sgr, &params);
+                    }
+                }
+                // OSC (a title, a link): up to BEL or ESC \.
+                Some(']') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                // ESC ( B and the like: one more character.
+                Some('\x20'..='\x2f') => {
+                    chars.next();
+                }
+                _ => {}
+            },
+            c if c.is_control() && c != '\t' => {}
+            c => {
+                let start = text.len();
+                text.push(c);
+                if sgr != Sgr::default() {
+                    match spans.last_mut() {
+                        Some((r, s)) if *s == sgr && r.end == start => r.end = text.len(),
+                        _ => spans.push((start..text.len(), sgr)),
+                    }
+                }
+            }
+        }
+    }
+    (text, spans)
+}
+
+fn apply_sgr(mut s: Sgr, params: &str) -> Sgr {
+    let mut codes = params.split(';').map(|p| p.parse::<u16>().unwrap_or(0));
+    while let Some(n) = codes.next() {
+        match n {
+            0 => s = Sgr::default(),
+            1 => s.bold = true,
+            22 => s.bold = false,
+            30..=37 => s.color = Some(ANSI[usize::from(n - 30)]),
+            90..=97 => s.color = Some(ANSI[usize::from(n - 90)]),
+            39 => s.color = None,
+            // 256 colours and true colour: their values aren't codes of their own.
+            38 | 48 => match codes.next() {
+                Some(5) => {
+                    codes.next();
+                }
+                Some(2) => {
+                    codes.nth(2);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    s
 }
 
 /// The plugin didn't name a summary line that appears in this output.
@@ -726,6 +827,21 @@ mod tests {
         let r = RunResult { exit_code: Some(1), stdout: "making /etc/motd.d\n".into(), stderr: "mkdir: can't create directory '/etc/motd.d': File exists\n".into(), ..Default::default() };
         assert_eq!(summary(&lines, &r), "mkdir: can't create directory '/etc/motd.d': File exists");
         assert_eq!(quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn ansi_colours_become_spans_and_other_escapes_go() {
+        use super::{ansi, Ansi, Sgr};
+        let red = Sgr { color: Some(Ansi::Red), bold: false };
+        assert_eq!(ansi("a\x1b[31m██\x1b[0m b"), ("a██ b".to_string(), vec![(1..7, red)]));
+        assert_eq!(ansi("\x1b[1;92mok\x1b[39m!\x1b[m."), ("ok!.".to_string(), vec![(0..2, Sgr { color: Some(Ansi::Green), bold: true }), (2..3, Sgr { color: None, bold: true })]));
+        assert_eq!(ansi("\x1b[33mw\x1b[33mw"), ("ww".to_string(), vec![(0..2, Sgr { color: Some(Ansi::Yellow), bold: false })]));
+        assert_eq!(ansi("\x1b[38;5;196mx\x1b[0m").1, vec![]);
+        // Cursor moves, titles, charsets, a cut-off escape: dropped, never shown.
+        assert_eq!(ansi("\x1b[2J\x1b[1;1Hclear\x1b]0;title\x07 \x1b(Bdone\r\x1b[").0, "clear done");
+        assert_eq!(ansi("plain").1, vec![]);
+        let r = RunResult { ok: true, exit_code: Some(0), stdout: "\x1b[32mall good\x1b[0m\n".into(), ..Default::default() };
+        assert_eq!(summary(&crate::plugin_host::manifest::Output::default(), &r), "all good");
     }
 
     #[test]
