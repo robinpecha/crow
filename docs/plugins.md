@@ -255,6 +255,7 @@ In [`plugins/`](../plugins). Copy one into `~/.config/crow/plugins/`, press RELO
 - `devsec-hardening/`: hardens servers with the [devsec.hardening](https://github.com/dev-sec/ansible-collection-hardening) Ansible collection. INSTALL sets up Ansible in the plugin's folder; Check, Harden (with a dry run, a keyword and Crow proving its login before and after) and a "DevSec hardened" badge.
 - `restic-check/`: restic backups on each server: snapshots as a table, a last-backup badge, a repository check and BACK UP NOW. Settings include the repository password, kept in the vault.
 - `server-facts/`: what a server is and how full its disks are; reads only, with a badge.
+- `temperatures/`: CPU, GPU, NVMe, SATA/SAS disk and board temperatures in tiers (hwmon without root, `nvidia-smi`, then `sudo -n smartctl -n standby`) with their limits and SMART details, a 24 h sparkline column, 24 h graphs per kind, a filter by kind, the hottest sensor as a badge, and what to add where a source is missing. Reads only.
 - `motd-note/`: a note in the login message; a danger action with a dry run, and Spanish and Japanese labels.
 - `local-reach/`: an action on this machine that reaches each server through the `ssh_config` Crow writes, bastions included.
 

@@ -1,0 +1,272 @@
+# Temperatures of each server, in tiers: hwmon (CPU, NVMe, GPU, board, SATA with drivetemp)
+# → nvidia-smi → smartctl via sudo -n for the remaining disks and SMART details (never spins a
+# sleeping disk up). Says what to add where a tier is missing. Four tables (CPU and system, GPU, SSD,
+# HDD) and 24 h graphs in boxes side by side.
+
+format = 1
+
+[plugin]
+id = "temperatures"
+name = "Temperatures"
+version = "0.5.1"
+author = "Robin Pecha"
+about = "Temperatures of CPU, GPU, NVMe, SATA and SAS disks and board sensors with their limits, SMART details (lifetime max, minutes over the NVMe limits), a sparkline and graphs of up to 24 h, in tables for CPU and system, GPU, SSD and HDD, the hottest one as a badge, and what to install where a source is missing. Reads only; disks through sudo -n smartctl when allowed. Keeps 24 h of samples in ~/.cache/crow-temperatures on each server."
+crow = ">=0.8.13"
+license = "MIT"
+category = "inventory"
+capabilities = ["sensors.read"]
+
+[requires]
+server = ["awk", "lsblk"]
+
+[[setting]]
+key = "warn"
+label = "Warning from (°C)"
+type = "number"
+default = 80
+min = 30
+max = 120
+help = "A sensor turns yellow from this temperature, or earlier from the max limit it reports itself."
+
+[[setting]]
+key = "bad"
+label = "Critical from (°C)"
+type = "number"
+default = 90
+min = 30
+max = 130
+help = "A sensor turns red from this temperature, or earlier from the critical limit it reports itself."
+
+[[setting]]
+key = "show"
+label = "Kinds shown"
+type = "choices"
+choices = ["CPU", "GPU", "NVMe", "SSD", "HDD", "Board", "Wi-Fi", "Other"]
+default = ["CPU", "GPU", "NVMe", "SSD", "HDD", "Board", "Wi-Fi", "Other"]
+help = "Which sensors the tables, the graphs and the badge include. None picked means all."
+
+[[setting]]
+key = "hide"
+label = "Hidden sensors"
+type = "text"
+charset = "any"
+default = "none"
+help = "\"none\", or the sensors to leave out, separated by commas: a sensor (AUXTIN1), a device and sensor (nct6797/AUXTIN1) or a whole device (sdb). Readings of 0 °C and below, repeats of the CPU and board inputs that haven't moved for 12 h are left out anyway."
+
+[[setting]]
+key = "graph_columns"
+label = "Graphs per row"
+type = "number"
+default = 2
+min = 1
+max = 4
+help = "How many graph boxes go side by side; fewer when the window is narrow."
+
+[[action]]
+id = "table-system"
+label = "CPU and system"
+help = "CPU, board and other sensors with the last 24 hours."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["table", "{setting.warn}", "{setting.bad}", "{setting.show}", "system", "{setting.hide}"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+columns = [
+  { key = "kind", label = "Kind" },
+  { key = "device", label = "Device" },
+  { key = "sensor", label = "Sensor" },
+  { key = "temp", label = "Now" },
+  { key = "spark", label = "Trend (24 h)" },
+  { key = "range", label = "24 h range" },
+  { key = "limit", label = "High / crit" },
+  { key = "state", label = "State" },
+]
+
+[[action]]
+id = "table-gpu"
+label = "GPU"
+help = "Graphics cards with the last 24 hours."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["table", "{setting.warn}", "{setting.bad}", "{setting.show}", "gpu", "{setting.hide}"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+columns = [
+  { key = "device", label = "Device" },
+  { key = "sensor", label = "Sensor" },
+  { key = "temp", label = "Now" },
+  { key = "spark", label = "Trend (24 h)" },
+  { key = "range", label = "24 h range" },
+  { key = "limit", label = "High / crit" },
+  { key = "details", label = "SMART / details" },
+  { key = "state", label = "State" },
+]
+
+[[action]]
+id = "table-ssd"
+label = "SSD"
+help = "NVMe and SATA SSDs with the last 24 hours and SMART details."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["table", "{setting.warn}", "{setting.bad}", "{setting.show}", "ssd", "{setting.hide}"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+columns = [
+  { key = "kind", label = "Kind" },
+  { key = "device", label = "Device" },
+  { key = "temp", label = "Now" },
+  { key = "spark", label = "Trend (24 h)" },
+  { key = "range", label = "24 h range" },
+  { key = "limit", label = "High / crit" },
+  { key = "details", label = "SMART / details" },
+  { key = "state", label = "State" },
+]
+
+[[action]]
+id = "table-hdd"
+label = "HDD"
+help = "Spinning disks with the last 24 hours and SMART details."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["table", "{setting.warn}", "{setting.bad}", "{setting.show}", "hdd", "{setting.hide}"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+columns = [
+  { key = "device", label = "Device" },
+  { key = "temp", label = "Now" },
+  { key = "spark", label = "Trend (24 h)" },
+  { key = "range", label = "24 h range" },
+  { key = "limit", label = "High / crit" },
+  { key = "details", label = "SMART / details" },
+  { key = "state", label = "State" },
+]
+
+[[action]]
+id = "status"
+label = "Hottest sensor"
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["status", "{setting.warn}", "{setting.bad}", "{setting.show}", "all", "{setting.hide}"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+
+[[action]]
+id = "hints"
+label = "What to install for more"
+help = "Which sources are missing on this server and how to add them."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["hints"]
+timeout = "60s"
+
+[action.output]
+format = "json"
+
+[[action]]
+id = "graph-system"
+label = "CPU and system graphs"
+help = "24 h graph of each CPU, board and other sensor."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "system", "{setting.hide}", "{setting.graph_columns}"]
+timeout = "60s"
+
+[[action]]
+id = "graph-gpu"
+label = "GPU graphs"
+help = "24 h graph of each GPU sensor."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "gpu", "{setting.hide}", "{setting.graph_columns}"]
+timeout = "60s"
+
+[[action]]
+id = "graph-ssd"
+label = "SSD graphs"
+help = "24 h graph of each SSD."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "ssd", "{setting.hide}", "{setting.graph_columns}"]
+timeout = "60s"
+
+[[action]]
+id = "graph-hdd"
+label = "HDD graphs"
+help = "24 h graph of each spinning disk."
+on = "server"
+effect = "read"
+script = "temps.sh"
+interpreter = "sh"
+args = ["graph", "{setting.warn}", "{setting.bad}", "{setting.show}", "hdd", "{setting.hide}", "{setting.graph_columns}"]
+timeout = "60s"
+
+[[page]]
+id = "temperatures"
+label = "Temperatures"
+icon = "activity"
+where = "server"
+
+[[page.block]]
+kind = "status"
+action = "status"
+
+[[page.block]]
+kind = "table"
+action = "table-system"
+title = "CPU and system"
+
+[[page.block]]
+kind = "table"
+action = "table-gpu"
+title = "GPU"
+
+[[page.block]]
+kind = "table"
+action = "table-ssd"
+title = "SSD"
+
+[[page.block]]
+kind = "table"
+action = "table-hdd"
+title = "HDD"
+
+[[page.block]]
+kind = "actions"
+actions = ["graph-system", "graph-gpu", "graph-ssd", "graph-hdd"]
+
+[[page.block]]
+kind = "kv"
+action = "hints"
+title = "For more sensors"
+
+[badge]
+action = "status"
+every = "15m"
